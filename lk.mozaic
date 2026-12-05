@@ -121,8 +121,8 @@
   // Encoder mode = Custom Mode 1
   SendMIDICC 6, 0x1E, 0x06
 
-  // Fader mode = Custom Mode 1
-  SendMIDICC 6, 0x1F, 0x06
+  // Fader mode = Volume (DAW), so fader button LEDs can be colored
+  SendMIDICC 6, 0x1F, 0x01
 @End
 
 @SetStationaryDisplay

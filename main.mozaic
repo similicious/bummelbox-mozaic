@@ -21,6 +21,8 @@
   LKPadToClipsMap[40] = [12, 13, 14, 15, 0, 0, 0, 0, 16, 17, 18, 19]
   DrumIndexToLKPadMap = [36, 37, 38, 39, 44, 45, 46, 47]
   ClipIndexToLKPadMap = [40, 41, 42, 43, 48, 49, 50, 51]
+  // Fader buttons 1-8 (DAW CC index 37-44) mirror the clip pad colors
+  ClipIndexToLKFaderButtonMap = [37, 38, 39, 40, 41, 42, 43, 44]
   LastUsedDrumPerIndex = [12, 13, 14, 15, 16, 17, 18, 19]
   ClipStateMap = []
   ParameterFeedbackToLKButtonMap = [0, 115, 76]
@@ -294,10 +296,8 @@
     colorIndex = colorIndex + 1
   endif
   color = ColorGroupsColorMap[colorIndex]
-  padNote = ClipIndexToLKPadMap[clipIndex]
   ClipStateMap[MIDINote] = velocity
-  sysexTunnelData = [0x42, 2, 9, padNote, color]
-  SendSysex sysexTunnelData, 5
+  Call @SetClipColor
 @End
 
 @MapClipPadsAndSendToCh7
@@ -374,12 +374,25 @@
 
 @SeedColorGroupPadColors
   for clipIndex = 0 to 7
-    padNote = ClipIndexToLKPadMap[clipIndex]
     colorIndex = clipIndex * 2
     color = ColorGroupsColorMap[colorIndex]
-    sysexTunnelData = [0x42, 2, 9, padNote, color]
-    SendSysex sysexTunnelData, 5
+    Call @SetClipColor
   endfor
+@End
+
+// Colors a clip's pad and its fader button
+// Params:
+// - clipIndex: 0-7
+// - color: palette index
+@SetClipColor
+  padNote = ClipIndexToLKPadMap[clipIndex]
+  sysexTunnelData = [0x42, 2, 9, padNote, color]
+  SendSysex sysexTunnelData, 5
+
+  // Static color is a CC on channel 1 (Mozaic 0)
+  faderButton = ClipIndexToLKFaderButtonMap[clipIndex]
+  sysexTunnelData = [0x42, 3, 0, faderButton, color]
+  SendSysex sysexTunnelData, 5
 @End
 
 // --------
