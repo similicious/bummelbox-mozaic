@@ -51,14 +51,19 @@
   
   LabelKnob 8, {Sidechain}
   SetKnobValue 8, 0
+  
+  LabelKnob 9, {Snare roll pitch}
+  SetKnobValue 9, 0
  
   Call @SeedColorGroupPadColors
 @End
 
 @OnMidiInput
-  // Call @LogIncomingMidi
+  //Call @LogIncomingMidi
   Call @HandleFunctionButton
   
+  // Note: Midi channels in comments are 1-indexed
+
   if FunctionDown = 0
     // Mapping stage: IN: 10, OUT: 11
     Call @MapDrumPadNotesAndSendToCh11
@@ -68,6 +73,9 @@
   
   // Velocity stage: IN: 11, OUT: 12
   Call @ApplyNoteVelocityAndSendToCh12
+
+  // Snare roll pitch stage: IN: 13, OUT: 14
+  Call @HandleSnareRollPitchAndSendToCh14
 
   // Paramter feedback stage: IN: 1, OUT: SysexTunnel
   Call @ForwardClipParameterFeedback
@@ -85,6 +93,11 @@
     SidechainDuck = (127 - MaxSidechainDuck) * knobPercentage + MaxSidechainDuck
     Log SidechainDuck
     Exit
+  endif
+  
+  if LastKnob = 10
+    DrumPage = RoundDown (GetKnobValue 10)
+    Log {DrumPage=}, DrumPage
   endif
 
   // Make pad color reflect mute state
@@ -202,8 +215,6 @@
   if NOT (isKick AND MIDICommand = 0x90)
     Exit
   endif
-  
-  // SendMIDIOut MIDICommand + 11, SidechainTriggerNote, MIDIVelocity
 
   // Send down, no ramp
   padVelocity = MIDIVelocity / 127
@@ -222,6 +233,22 @@
     sidechainUpIterationDelay = sidechainCurveDuration * iterationPercentage
     SendMIDICC 11, 1, sidechainUpIterationVolume, sidechainUpIterationDelay
   endfor
+@End
+
+@HandleSnareRollPitchAndSendToCh14
+
+  if MIDIChannel <> 12 OR MIDICommand <> 0x90
+    Exit
+  endif
+
+  snarePitchKnobValue = GetKnobValue 9
+  
+  // Map knob range (0-127) to semitone range (0-7)
+  snarePitchSemitone = RoundDown (snarePitchKnobValue / 127 * 7)
+  
+  // Send out on Ch 13, increase incoing note by semitone
+  SendMIDINoteOn 13, MIDINote + snarePitchSemitone, MIDIVelocity
+  SendMIDINoteOff 13, MIDINote + snarePitchSemitone, MIDIVelocity, HostTempo / 60 / 4 
 @End
 
 @ForwardClipParameterFeedback
