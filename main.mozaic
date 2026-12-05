@@ -1,11 +1,10 @@
-
 @OnLoad
   // Globals
   DrumPage = 0
   FunctionDown = 0
   SidechainDuck = 90
   MaxSidechainDuck = 90
-  
+
   // Colors
   ColorNoteOn = 0x4E
   ColorNoteOff = 0x42
@@ -13,11 +12,11 @@
   ColorMutedNoteOff = 0x79
   // Tuples of colors for each color group: off color, on color
   ColorGroupsColorMap = [11, 9,   14, 13,   39, 37,   59, 57,   23, 21,   47, 45,   51, 49,   55, 53]
-  
+
   // Notes
   SidechainTriggerNote = 127
-  
-  // Maps  
+
+  // Maps
   LKPadToDrumsMap[36] = [36, 37, 38, 39, 0, 0, 0, 0, 40, 41, 42, 43]
   LKPadToClipsMap[40] = [12, 13, 14, 15, 0, 0, 0, 0, 16, 17, 18, 19]
   DrumIndexToLKPadMap = [36, 37, 38, 39, 44, 45, 46, 47]
@@ -25,14 +24,6 @@
   LastUsedDrumPerIndex = [12, 13, 14, 15, 16, 17, 18, 19]
   ClipStateMap = []
   ParameterFeedbackToLKButtonMap = [0, 115, 76]
-  
-  // SysexTunnel
-  StatusByteSysexTunnelMap = []
-  StatusByteSysexTunnelMap[0x90] = 0
-  StatusByteSysexTunnelMap[0x80] = 1
-  StatusByteSysexTunnelMap[0x91] = 2
-  StatusByteSysexTunnelMap[0x81] = 1
-  StatusByteSysexTunnelMap[0xB0] = 3
 
   // Buttons
   LKFunctionButton = 105
@@ -41,48 +32,56 @@
 
   LabelKnob 0, {Kick}
   SetKnobValue 0, 127
+  LabelKnob 1, {Clap}
   SetKnobValue 1, 127
+  LabelKnob 2, {Perc 1}
   SetKnobValue 2, 127
+  LabelKnob 3, {Perc 2}
   SetKnobValue 3, 127
+  LabelKnob 4, {Perc 3}
   SetKnobValue 4, 127
+  LabelKnob 5, {Closed Hat}
   SetKnobValue 5, 127
+  LabelKnob 6, {Open Hat}
   SetKnobValue 6, 127
+  LabelKnob 7, {Crash}
   SetKnobValue 7, 127
-  
+
+  // Knob up = more ducking, starts at max duck (matches SidechainDuck above)
   LabelKnob 8, {Sidechain}
-  SetKnobValue 8, 0
-  
+  SetKnobValue 8, 127
+
   LabelKnob 9, {Snare roll pitch}
   SetKnobValue 9, 0
- 
+
   Call @SeedColorGroupPadColors
 @End
 
 @OnMidiInput
   //Call @LogIncomingMidi
   Call @HandleFunctionButton
-  
+
   // Note: Midi channels in comments are 1-indexed
 
   if FunctionDown = 0
     // Mapping stage: IN: 10, OUT: 11
     Call @MapDrumPadNotesAndSendToCh11
-  else  
+  else
     Call @ToggleDrumVelocities
   endif
-  
+
   // Velocity stage: IN: 11, OUT: 12
   Call @ApplyNoteVelocityAndSendToCh12
 
   // Snare roll pitch stage: IN: 13, OUT: 14
   Call @HandleSnareRollPitchAndSendToCh14
 
-  // Paramter feedback stage: IN: 1, OUT: SysexTunnel
+  // Parameter feedback stage: IN: 1, OUT: SysexTunnel
   Call @ForwardClipParameterFeedback
- 
+
   // Clip mapping stage, IN: 10, OUT: 7
   Call @MapClipPadsAndSendToCh7
-  
+
   Call @HandleDrumPageSelection
 @End
 
@@ -90,35 +89,40 @@
   // Set SidechainDuck from knob 8
   if LastKnob = 8
     knobPercentage = (GetKnobValue 8) / 127
-    SidechainDuck = (127 - MaxSidechainDuck) * knobPercentage + MaxSidechainDuck
+    // 0 = no duck (127), 127 = max duck (MaxSidechainDuck)
+    SidechainDuck = 127 - (127 - MaxSidechainDuck) * knobPercentage
     Log SidechainDuck
     Exit
   endif
-  
+
   if LastKnob = 10
-    DrumPage = RoundDown (GetKnobValue 10)
+    // Map knob range (0-127) to pages 0-7
+    DrumPage = Div (GetKnobValue 10), 16
     Log {DrumPage=}, DrumPage
+    Exit
+  endif
+
+  // Only knobs 0-7 are drum velocity knobs
+  if LastKnob > 7
+    Exit
   endif
 
   // Make pad color reflect mute state
   // OnKnobChange only is called on user change, not via SetKnobValue
   drumVelocity = GetKnobValue LastKnob
 
-  // Touch any knob to cycle through all colors on the top left LK pad 
-  //sysexTunnelData = [0x42, 2, 9, 40, drumVelocity]
-  //SendSysex sysexTunnelData, 5
-  
+
   color = ColorNoteOff
-  
+
   if drumVelocity = 0
     color = ColorMutedNoteOff
   endif
-  
+
   mappedPadNote = DrumIndexToLKPadMap[LastKnob]
   sysexTunnelData = [0x42, 2, 9, mappedPadNote, color]
   SendSysex sysexTunnelData, 5
-  
-@End 
+
+@End
 
 @MapDrumPadNotesAndSendToCh11
   isNoteOnOrOff = MIDICommand = 0x90 OR MIDICommand = 0x80
@@ -133,14 +137,13 @@
 
   drumIndex = mappedNote % 12
   drumVelocity = GetKnobValue drumIndex
-  
-  // If drum at index is unmuted
-  if drumVelocity <> 0
-    // Send note out
+
+  // Send note out if drum is unmuted. Note offs always pass to avoid stuck notes
+  if drumVelocity <> 0 OR MIDICommand = 0x80
     SendMIDIOut MIDICommand + 10, mappedNote, MIDIVelocity
   else
     // Otherwise unmute drum
-    mappedPadNote = DrumIndexToLKPadMap[knobIndex]
+    mappedPadNote = DrumIndexToLKPadMap[drumIndex]
     SetKnobValue drumIndex, 127
     sysexTunnelData = [0x42, 2, 9, mappedPadNote, ColorNoteOff]
     SendSysex sysexTunnelData, 5
@@ -150,9 +153,12 @@
 
 @ToggleDrumVelocities
   // Must be note off (=release) on LaunchKey pad channel
+  if NOT (MIDICommand = 0x80 AND MIDIChannel = 9)
+    Exit
+  endif
+
   mappedMidiNote = LKPadToDrumsMap[MIDINote]
-  isDrumPad = mappedMidiNote > 0
-  if NOT (MIDICommand = 0x80 AND MIDIChannel = 9 AND isDrumPad)
+  if mappedMidiNote = 0
     Exit
   endif
 
@@ -175,16 +181,21 @@
   if MIDIChannel <> 10
     Exit
   endif
-  
+
+  // Only drum indices 0-7 exist, ignore notes mapping to 8-11
+  if MIDINote % 12 > 7
+    Exit
+  endif
+
   noteToSend = MIDINote
   if noteToSend >= 0 and noteToSend <= 11
     noteToSend = LastUsedDrumPerIndex[noteToSend]
   else
     LastUsedDrumPerIndex[noteToSend % 12] = noteToSend
   endif
-  
+
   drumIndex = noteToSend % 12
-  isKick = drumIndex % 12 = 0
+  isKick = drumIndex = 0
   knobValue = GetKnobValue drumIndex
   velocityPercentage = knobValue / 127
   mappedPadNote = DrumIndexToLKPadMap[drumIndex]
@@ -192,25 +203,26 @@
 
   // Pretty light show
   color = ColorNoteOn
-  
-  if MIDICommand = 0x80 AND knobValue <> 0 
+
+  if MIDICommand = 0x80 AND knobValue <> 0
     color = ColorNoteOff
   elseif MIDICommand = 0x90 AND knobValue = 0
     color = ColorMutedNoteOn
   elseif MIDICommand = 0x80 AND knobValue = 0
     color = ColorMutedNoteOff
   endif
-  
+
   sysexTunnelData = [0x42, 2, 9, mappedPadNote, color]
   SendSysex sysexTunnelData, 5
 
-  if knobValue = 0
+  // Muted drums only let note offs through, so muting a held note can't leave it stuck
+  if knobValue = 0 AND MIDICommand = 0x90
     Exit
   endif
-  
+
   // Actually send note
-  SendMidiOut MIDICommand + 11, noteToSend, actualVelocity
-    
+  SendMIDIOut MIDICommand + 11, noteToSend, actualVelocity
+
   // Send sidechain trigger
   if NOT (isKick AND MIDICommand = 0x90)
     Exit
@@ -224,75 +236,89 @@
 
   // Send up, on a ramp
   sidechainCurveMessages = 6
-  sidechainCurveDuration = 60000 / HostTempo / 4 // Quarter note duration
+  sidechainCurveDuration = 60000 / HostTempo / 4 // Sixteenth note duration in ms
 
   for iteration = 1 to sidechainCurveMessages
     iterationPercentage = iteration / sidechainCurveMessages
-    // theres got to be a better way :(
-    sidechainUpIterationVolume = (127 - sidechainDownVolume) / sidechainCurveMessages * iteration + sidechainDownVolume
+    sidechainUpIterationVolume = sidechainDownVolume + sidechainRange * iterationPercentage
     sidechainUpIterationDelay = sidechainCurveDuration * iterationPercentage
     SendMIDICC 11, 1, sidechainUpIterationVolume, sidechainUpIterationDelay
   endfor
 @End
 
 @HandleSnareRollPitchAndSendToCh14
-
   if MIDIChannel <> 12 OR MIDICommand <> 0x90
     Exit
   endif
 
   snarePitchKnobValue = GetKnobValue 9
-  
+
   // Map knob range (0-127) to semitone range (0-7)
   snarePitchSemitone = RoundDown (snarePitchKnobValue / 127 * 7)
-  
-  // Send out on Ch 13, increase incoing note by semitone
+
+  // Send out on Ch 13, increase incoming note by semitone
   SendMIDINoteOn 13, MIDINote + snarePitchSemitone, MIDIVelocity
-  SendMIDINoteOff 13, MIDINote + snarePitchSemitone, MIDIVelocity, HostTempo / 60 / 4 
+  // Note off after a 32nd note (ms), so it can't collide with the next 16th roll note
+  SendMIDINoteOff 13, MIDINote + snarePitchSemitone, MIDIVelocity, 60000 / HostTempo / 8
 @End
 
 @ForwardClipParameterFeedback
   if NOT (MIDIChannel = 0 AND (MIDICommand = 0x90 OR MIDICommand = 0x80))
     Exit
   endif
-  
+
+  // Note offs may carry a release velocity, so derive state from the command
+  velocity = 0
+  if MIDICommand = 0x90
+    velocity = MIDIVelocity
+  endif
+
   // Sync mapped button states, lowest octave is reserved for button mappings
   if MIDINote < 12
     mappedLKButton = ParameterFeedbackToLKButtonMap[MIDINote]
-    sysexTunnelData = [0x42, 3, 3, mappedLKButton, MIDIByte3]
-    SendSysex sysexTunnelData, 5
+    if mappedLKButton > 0
+      sysexTunnelData = [0x42, 3, 3, mappedLKButton, velocity]
+      SendSysex sysexTunnelData, 5
+    endif
     Exit
   endif
-  
-  // Sync clip pads to state
+
+  // Sync clip pads to state, there are 8 clips per octave
   clipIndex = MIDINote % 12
-  colorIndex = 0 + (clipIndex * 2)
-  channel = 9
-  if MIDIVelocity > 0
+  if clipIndex > 7
+    Exit
+  endif
+
+  colorIndex = clipIndex * 2
+  if velocity > 0
     colorIndex = colorIndex + 1
   endif
   color = ColorGroupsColorMap[colorIndex]
   padNote = ClipIndexToLKPadMap[clipIndex]
-  ClipStateMap[MIDINote] = MIDIVelocity
-  sysexTunnelData = [0x42, 2, channel, padNote, color]
+  ClipStateMap[MIDINote] = velocity
+  sysexTunnelData = [0x42, 2, 9, padNote, color]
   SendSysex sysexTunnelData, 5
 @End
 
 @MapClipPadsAndSendToCh7
-  mappedPadNote555 = LKPadToClipsMap[MIDINote]
-  shouldMapNote = LKPadToClipsMap[MIDINote] > 0
-  if NOT (MIDIChannel = 9 AND shouldMapNote)
+  isNoteOnOrOff = MIDICommand = 0x90 OR MIDICommand = 0x80
+  if NOT (isNoteOnOrOff AND MIDIChannel = 9)
     Exit
   endif
-  
-  isClipStopped = ClipStateMap[mappedPadNote555] = 0
-  
+
+  clipNote = LKPadToClipsMap[MIDINote]
+  if clipNote = 0
+    Exit
+  endif
+
+  isClipStopped = ClipStateMap[clipNote] = 0
+
   if FunctionDown = 1 OR isClipStopped
-    // Mapped to start/stop or clear (double tap), CH8
-    SendMIDIOut MIDICommand + 7, mappedPadNote555, 127    
+    // Mapped to start/stop or clear (double tap), CH 8
+    SendMIDIOut MIDICommand + 7, clipNote, 127
   else
     // Mapped to retrospective record, CH 7
-    SendMIDIOut MIDICommand + 6, mappedPadNote555, 127
+    SendMIDIOut MIDICommand + 6, clipNote, 127
   endif
 @End
 
@@ -305,21 +331,20 @@
 
   // Up
   if MIDIByte2 = LKPadUpButton
-    DrumPage = Clip (Inc DrumPage), 0, 7
-    Log {DrumPage=}, DrumPage
+    Inc DrumPage, 7
   endif
-  
+
   // Down
   if MIDIByte2 = LKPadDownButton
-    DrumPage = Clip (Dec DrumPage), 0, 7
-    Log {DrumPage=}, DrumPage
+    Dec DrumPage, 0
   endif
-  
+  Log {DrumPage=}, DrumPage
+
   // Light up pad at page index to indicate current page number
   padNote = DrumIndexToLKPadMap[DrumPage]
   sysexTunnelData = [0x42, 2, 9, padNote, 53]
   SendSysex sysexTunnelData, 5
-  
+
   color = ColorNoteOff
   drumVelocity = GetKnobValue DrumPage
   if drumVelocity = 0
@@ -337,25 +362,24 @@
     SendSysex sysexTunnelData, 5
     Exit
   endif
-  
+
   if MIDICommand = 0xB0 and MIDIByte2 = LKFunctionButton and MIDIByte3 = 0
     Log {Function up}
     FunctionDown = 0
     sysexTunnelData = [0x42, 3, 3, 105, 45]
-    SendSysex sysexTunnelData, 5    
+    SendSysex sysexTunnelData, 5
     Exit
   endif
 @End
 
 @SeedColorGroupPadColors
-for clipIndex = 0 to 7
-  padNote = ClipIndexToLKPadMap[clipIndex]
-  colorIndex = clipIndex * 2
-  color = ColorGroupsColorMap[colorIndex]
-  //Log {Setting color for pad }, clipIndex, { to color at index }, colorIndex, { = }, color
-  sysexTunnelData = [0x42, 2, 9, padNote, color]
-  SendSysex sysexTunnelData, 5
-endfor
+  for clipIndex = 0 to 7
+    padNote = ClipIndexToLKPadMap[clipIndex]
+    colorIndex = clipIndex * 2
+    color = ColorGroupsColorMap[colorIndex]
+    sysexTunnelData = [0x42, 2, 9, padNote, color]
+    SendSysex sysexTunnelData, 5
+  endfor
 @End
 
 // --------
